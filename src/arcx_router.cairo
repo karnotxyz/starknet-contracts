@@ -1,4 +1,12 @@
 use starknet::ContractAddress;
+#[derive(Copy, Drop, Serde)]
+pub struct ArcxRouterConfig {
+    pub core: ContractAddress,
+    pub extension: ContractAddress,
+    pub quote_token: ContractAddress,
+    pub treasury: ContractAddress,
+    pub fee_bps: u128,
+}
 
 #[starknet::interface]
 pub trait IArcxRouter<TContractState> {
@@ -17,6 +25,8 @@ pub trait IArcxRouter<TContractState> {
         input_token: ContractAddress,
         amount_in: u128,
     ) -> u128;
+
+    fn get_config(self: @TContractState) -> ArcxRouterConfig;
 }
 
 #[starknet::contract]
@@ -35,7 +45,7 @@ pub mod ArcxRouter {
     use crate::math::ticks::{max_sqrt_ratio, min_sqrt_ratio};
     use crate::types::i129::i129;
     use crate::types::keys::PoolKey;
-    use super::IArcxRouter;
+    use super::{ArcxRouterConfig, IArcxRouter};
 
     const LIMIT_ORDER_TICK_SPACING: u128 = 128;
     const BPS: u256 = 10000;
@@ -48,6 +58,26 @@ pub mod ArcxRouter {
         quote_token: ContractAddress,
         treasury: ContractAddress,
         fee_bps: u128,
+    }
+
+    #[derive(Debug, Drop, PartialEq, starknet::Event)]
+    pub struct SwapExecuted {
+        pub caller: ContractAddress,
+        pub base_token: ContractAddress,
+        pub recipient: ContractAddress,
+        pub input_token: ContractAddress,
+        pub output_token: ContractAddress,
+        pub amount_in: u128,
+        pub amount_out: u128,
+        pub fee: u128,
+        pub sqrt_ratio_after: u256,
+        pub tick_after: i129,
+    }
+
+    #[derive(starknet::Event, Drop)]
+    #[event]
+    pub enum Event {
+        SwapExecuted: SwapExecuted,
     }
 
     #[constructor]
@@ -191,10 +221,11 @@ pub mod ArcxRouter {
                 'TRANSFER_FROM_FAILED',
             );
 
+            let pool_key = self.pool_key(base_token);
             let gross_output = call_core_with_callback(
                 self.core.read(),
                 @SwapCallback {
-                    pool_key: self.pool_key(base_token),
+                    pool_key,
                     input_token,
                     amount_in: swap_input,
                     quote: false,
@@ -223,6 +254,21 @@ pub mod ArcxRouter {
                     .transfer(recipient, amount_out.into()),
                 'TRANSFER_FAILED',
             );
+            let pool_price = self.core.read().get_pool_price(pool_key);
+            self.emit(
+                SwapExecuted {
+                    caller,
+                    base_token,
+                    recipient,
+                    input_token,
+                    output_token,
+                    amount_in,
+                    amount_out,
+                    fee,
+                    sqrt_ratio_after: pool_price.sqrt_ratio,
+                    tick_after: pool_price.tick,
+                },
+            );
             amount_out
         }
 
@@ -240,6 +286,16 @@ pub mod ArcxRouter {
                 gross_output - fee_amount(gross_output, self.fee_bps.read())
             } else {
                 gross_output
+            }
+        }
+
+        fn get_config(self: @ContractState) -> ArcxRouterConfig {
+            ArcxRouterConfig {
+                core: self.core.read().contract_address,
+                extension: self.extension.read(),
+                quote_token: self.quote_token.read(),
+                treasury: self.treasury.read(),
+                fee_bps: self.fee_bps.read(),
             }
         }
     }

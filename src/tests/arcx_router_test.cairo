@@ -1,14 +1,15 @@
 use snforge_std::{CheatSpan, cheat_caller_address};
 use starknet::ContractAddress;
 use crate::arcx_router::{IArcxRouterDispatcher, IArcxRouterDispatcherTrait};
-use crate::interfaces::core::ICoreDispatcher;
+use crate::arcx_router::ArcxRouter::SwapExecuted;
+use crate::interfaces::core::{ICoreDispatcher, ICoreDispatcherTrait};
 use crate::interfaces::extensions::limit_orders::{
     ILimitOrdersDispatcher, ILimitOrdersDispatcherTrait, OrderKey,
 };
 use crate::interfaces::positions::{IPositionsDispatcher, IPositionsDispatcherTrait};
 use crate::tests::helper::{
-    Deployer, DeployerTrait, default_owner, set_caller_address, set_caller_address_once,
-    stop_caller_address,
+    Deployer, DeployerTrait, EventLoggerTrait, default_owner, event_logger, set_caller_address,
+    set_caller_address_once, stop_caller_address,
 };
 use crate::tests::mock_erc20::{
     IMockERC20Dispatcher, IMockERC20DispatcherTrait, MockERC20IERC20ImplTrait,
@@ -85,10 +86,11 @@ fn fund_and_approve(
 
 #[test]
 fn test_quote_matches_buy_and_charges_quote_input() {
-    let (_, _, router, _, _, base, quote, _) = setup();
+    let (_, core, router, _, limit_orders, base, quote, order_key) = setup();
     let amount_in = 1000000;
     let quoted = router.quote_exact_in(base.contract_address, quote.contract_address, amount_in);
     fund_and_approve(quote, router, taker(), amount_in);
+    let mut logger = event_logger();
 
     cheat_caller_address(router.contract_address, taker(), CheatSpan::TargetCalls(1));
     let amount_out = router
@@ -97,11 +99,65 @@ fn test_quote_matches_buy_and_charges_quote_input() {
     assert_eq!(amount_out, quoted);
     assert_eq!(quote.balanceOf(treasury()), 10000_u256);
     assert_eq!(base.balanceOf(taker()), amount_out.into());
+    let price = core
+        .get_pool_price(
+            PoolKey {
+                token0: order_key.token0,
+                token1: order_key.token1,
+                fee: 0,
+                tick_spacing: 128,
+                extension: limit_orders.contract_address,
+            },
+        );
+    assert_eq!(
+        logger.pop_log::<SwapExecuted>(router.contract_address),
+        Option::Some(
+            SwapExecuted {
+                caller: taker(),
+                base_token: base.contract_address,
+                recipient: taker(),
+                input_token: quote.contract_address,
+                output_token: base.contract_address,
+                amount_in,
+                amount_out,
+                fee: 10000,
+                sqrt_ratio_after: price.sqrt_ratio,
+                tick_after: price.tick,
+            },
+        ),
+    );
+}
+
+#[test]
+fn test_get_config() {
+    let (_, core, router, _, limit_orders, _, quote, _) = setup();
+    let config = router.get_config();
+
+    assert_eq!(config.core, core.contract_address);
+    assert_eq!(config.extension, limit_orders.contract_address);
+    assert_eq!(config.quote_token, quote.contract_address);
+    assert_eq!(config.treasury, treasury());
+    assert_eq!(config.fee_bps, FEE_BPS);
+}
+
+#[test]
+#[should_panic(expected: 'QUOTE_FAILED')]
+fn test_old_router_is_gated_after_rotation() {
+    let (mut deployer, core, router, _, limit_orders, base, quote, _) = setup();
+    let replacement = deployer
+        .deploy_arcx_router(
+            core, limit_orders.contract_address, quote.contract_address, treasury(), FEE_BPS,
+        );
+    set_caller_address(limit_orders.contract_address, default_owner());
+    limit_orders.set_swap_router(replacement.contract_address);
+    stop_caller_address(limit_orders.contract_address);
+
+    router.quote_exact_in(base.contract_address, quote.contract_address, 1000);
 }
 
 #[test]
 fn test_sell_charges_fee_from_quote_output() {
-    let (_, _, router, _, _, base, quote, _) = setup();
+    let (_, core, router, _, limit_orders, base, quote, order_key) = setup();
     fund_and_approve(quote, router, taker(), 1000000);
     cheat_caller_address(router.contract_address, taker(), CheatSpan::TargetCalls(1));
     let base_out = router
@@ -110,12 +166,41 @@ fn test_sell_charges_fee_from_quote_output() {
     fund_and_approve(base, router, taker(), base_out);
     let treasury_before = quote.balanceOf(treasury());
     let quoted = router.quote_exact_in(base.contract_address, base.contract_address, base_out / 2);
+    let mut logger = event_logger();
     cheat_caller_address(router.contract_address, taker(), CheatSpan::TargetCalls(1));
     let quote_out = router
         .swap_exact_in(base.contract_address, base.contract_address, base_out / 2, quoted, taker());
 
     assert_eq!(quote_out, quoted);
-    assert(quote.balanceOf(treasury()) > treasury_before, 'SELL_FEE_MISSING');
+    let fee: u128 = (quote.balanceOf(treasury()) - treasury_before).try_into().unwrap();
+    assert(fee > 0, 'SELL_FEE_MISSING');
+    let price = core
+        .get_pool_price(
+            PoolKey {
+                token0: order_key.token0,
+                token1: order_key.token1,
+                fee: 0,
+                tick_spacing: 128,
+                extension: limit_orders.contract_address,
+            },
+        );
+    assert_eq!(
+        logger.pop_log::<SwapExecuted>(router.contract_address),
+        Option::Some(
+            SwapExecuted {
+                caller: taker(),
+                base_token: base.contract_address,
+                recipient: taker(),
+                input_token: base.contract_address,
+                output_token: quote.contract_address,
+                amount_in: base_out / 2,
+                amount_out: quote_out,
+                fee,
+                sqrt_ratio_after: price.sqrt_ratio,
+                tick_after: price.tick,
+            },
+        ),
+    );
 }
 
 #[test]
