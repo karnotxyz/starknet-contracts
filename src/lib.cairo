@@ -1,3 +1,4 @@
+pub mod arcx_router;
 pub mod core;
 pub mod owned_nft;
 pub mod positions;

@@ -98,6 +98,7 @@ pub mod LimitOrders {
     #[storage]
     struct Storage {
         core: ICoreDispatcher,
+        swap_router: ContractAddress,
         pools: Map<(ContractAddress, ContractAddress), PoolState>,
         initialized_ticks_crossed_last_crossing: Map<
             (ContractAddress, ContractAddress), Map<i129, u64>,
@@ -118,7 +119,7 @@ pub mod LimitOrders {
                 CallPoints {
                     before_initialize_pool: true,
                     after_initialize_pool: false,
-                    before_swap: false,
+                    before_swap: true,
                     after_swap: true,
                     before_update_position: true,
                     after_update_position: false,
@@ -185,7 +186,7 @@ pub mod LimitOrders {
             pool_key: PoolKey,
             params: SwapParameters,
         ) {
-            panic!("Not used");
+            assert(caller == self.swap_router.read(), 'GATED');
         }
 
         fn after_swap(
@@ -598,6 +599,15 @@ pub mod LimitOrders {
 
     #[abi(embed_v0)]
     impl LimitOrderImpl of ILimitOrders<ContractState> {
+        fn set_swap_router(ref self: ContractState, router: ContractAddress) {
+            self.require_owner();
+            self.swap_router.write(router);
+        }
+
+        fn get_swap_router(self: @ContractState) -> ContractAddress {
+            self.swap_router.read()
+        }
+
         fn get_order_info(
             self: @ContractState, request: GetOrderInfoRequest,
         ) -> GetOrderInfoResult {
