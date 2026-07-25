@@ -31,7 +31,7 @@ pub trait IArcxRouter<TContractState> {
 
 #[starknet::contract]
 pub mod ArcxRouter {
-    use core::array::{Array, ArrayTrait, SpanTrait};
+    use core::array::{Array, SpanTrait};
     use core::num::traits::Zero;
     use core::result::ResultTrait;
     use core::traits::Into;
@@ -224,12 +224,7 @@ pub mod ArcxRouter {
             let pool_key = self.pool_key(base_token);
             let gross_output = call_core_with_callback(
                 self.core.read(),
-                @SwapCallback {
-                    pool_key,
-                    input_token,
-                    amount_in: swap_input,
-                    quote: false,
-                },
+                @SwapCallback { pool_key, input_token, amount_in: swap_input, quote: false },
             );
             let output_token = if input_token == base_token {
                 quote_token
@@ -255,20 +250,21 @@ pub mod ArcxRouter {
                 'TRANSFER_FAILED',
             );
             let pool_price = self.core.read().get_pool_price(pool_key);
-            self.emit(
-                SwapExecuted {
-                    caller,
-                    base_token,
-                    recipient,
-                    input_token,
-                    output_token,
-                    amount_in,
-                    amount_out,
-                    fee,
-                    sqrt_ratio_after: pool_price.sqrt_ratio,
-                    tick_after: pool_price.tick,
-                },
-            );
+            self
+                .emit(
+                    SwapExecuted {
+                        caller,
+                        base_token,
+                        recipient,
+                        input_token,
+                        output_token,
+                        amount_in,
+                        amount_out,
+                        fee,
+                        sqrt_ratio_after: pool_price.sqrt_ratio,
+                        tick_after: pool_price.tick,
+                    },
+                );
             amount_out
         }
 
