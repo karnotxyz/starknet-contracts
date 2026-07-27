@@ -69,6 +69,7 @@ pub mod ArcxRouter {
         pub output_token: ContractAddress,
         pub amount_in: u128,
         pub amount_out: u128,
+        // Denominated in output_token because fees are deducted after the swap.
         pub fee: u128,
         pub sqrt_ratio_after: u256,
         pub tick_after: i129,
@@ -170,18 +171,6 @@ pub mod ArcxRouter {
             }
         }
 
-        fn input_after_fee(
-            self: @ContractState, input_token: ContractAddress, amount_in: u128,
-        ) -> (u128, u128) {
-            assert(amount_in > 0, 'ZERO_INPUT');
-            let fee = if input_token == self.quote_token.read() {
-                fee_amount(amount_in, self.fee_bps.read())
-            } else {
-                0
-            };
-            (amount_in - fee, fee)
-        }
-
         fn quote_core(
             self: @ContractState, pool_key: PoolKey, input_token: ContractAddress, amount_in: u128,
         ) -> u128 {
@@ -213,7 +202,7 @@ pub mod ArcxRouter {
         ) -> u128 {
             let quote_token = self.quote_token.read();
             assert(input_token == base_token || input_token == quote_token, 'INVALID_INPUT_TOKEN');
-            let (swap_input, input_fee) = self.input_after_fee(input_token, amount_in);
+            assert(amount_in > 0, 'ZERO_INPUT');
             let caller = get_caller_address();
             assert(
                 IERC20Dispatcher { contract_address: input_token }
@@ -223,26 +212,23 @@ pub mod ArcxRouter {
 
             let pool_key = self.pool_key(base_token);
             let gross_output = call_core_with_callback(
-                self.core.read(),
-                @SwapCallback { pool_key, input_token, amount_in: swap_input, quote: false },
+                self.core.read(), @SwapCallback { pool_key, input_token, amount_in, quote: false },
             );
             let output_token = if input_token == base_token {
                 quote_token
             } else {
                 base_token
             };
-            let output_fee = if output_token == quote_token {
-                fee_amount(gross_output, self.fee_bps.read())
-            } else {
-                0
-            };
-            let amount_out = gross_output - output_fee;
+            let fee = fee_amount(gross_output, self.fee_bps.read());
+            let amount_out = gross_output - fee;
             assert(amount_out >= min_amount_out, 'MIN_OUT');
 
-            let quote = IERC20Dispatcher { contract_address: quote_token };
-            let fee = input_fee + output_fee;
             if fee > 0 {
-                assert(quote.transfer(self.treasury.read(), fee.into()), 'FEE_TRANSFER_FAILED');
+                assert(
+                    IERC20Dispatcher { contract_address: output_token }
+                        .transfer(self.treasury.read(), fee.into()),
+                    'FEE_TRANSFER_FAILED',
+                );
             }
             assert(
                 IERC20Dispatcher { contract_address: output_token }
@@ -276,13 +262,9 @@ pub mod ArcxRouter {
         ) -> u128 {
             let quote_token = self.quote_token.read();
             assert(input_token == base_token || input_token == quote_token, 'INVALID_INPUT_TOKEN');
-            let (swap_input, _) = self.input_after_fee(input_token, amount_in);
-            let gross_output = self.quote_core(self.pool_key(base_token), input_token, swap_input);
-            if input_token == base_token {
-                gross_output - fee_amount(gross_output, self.fee_bps.read())
-            } else {
-                gross_output
-            }
+            assert(amount_in > 0, 'ZERO_INPUT');
+            let gross_output = self.quote_core(self.pool_key(base_token), input_token, amount_in);
+            gross_output - fee_amount(gross_output, self.fee_bps.read())
         }
 
         fn get_config(self: @ContractState) -> ArcxRouterConfig {

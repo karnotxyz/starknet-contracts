@@ -186,6 +186,7 @@ pub mod LimitOrders {
             pool_key: PoolKey,
             params: SwapParameters,
         ) {
+            // Restrict swaps to the configured router so its fee cannot be bypassed.
             assert(caller == self.swap_router.read(), 'GATED');
         }
 
