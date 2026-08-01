@@ -79,12 +79,6 @@ pub type CloseOrderForwardCallbackResult = (u128, u128);
 
 #[starknet::interface]
 pub trait ILimitOrders<TContractState> {
-    // Sets the only locker allowed to swap pools using this extension.
-    // A zero address pauses swapping.
-    fn set_swap_router(ref self: TContractState, router: ContractAddress);
-
-    fn get_swap_router(self: @TContractState) -> ContractAddress;
-
     // Return information on a single order
     fn get_order_info(self: @TContractState, request: GetOrderInfoRequest) -> GetOrderInfoResult;
 

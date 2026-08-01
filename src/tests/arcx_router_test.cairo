@@ -5,7 +5,7 @@ use crate::arcx_router::{IArcxRouterDispatcher, IArcxRouterDispatcherTrait};
 use crate::core::Core::Swapped;
 use crate::interfaces::core::{ICoreDispatcher, ICoreDispatcherTrait};
 use crate::interfaces::extensions::limit_orders::{
-    ILimitOrdersDispatcher, ILimitOrdersDispatcherTrait, OrderKey,
+    ILimitOrdersDispatcher, OrderKey,
 };
 use crate::interfaces::positions::{IPositionsDispatcher, IPositionsDispatcherTrait};
 use crate::tests::helper::{
@@ -15,7 +15,6 @@ use crate::tests::helper::{
 use crate::tests::mock_erc20::{
     IMockERC20Dispatcher, IMockERC20DispatcherTrait, MockERC20IERC20ImplTrait,
 };
-use crate::tests::mocks::locker::{Action, ICoreLockerDispatcherTrait};
 use crate::types::i129::i129;
 use crate::types::keys::PoolKey;
 
@@ -57,9 +56,6 @@ fn setup() -> (
     set_caller_address(positions.contract_address, default_owner());
     positions.set_limit_orders(extension.contract_address);
     stop_caller_address(positions.contract_address);
-    set_caller_address(extension.contract_address, default_owner());
-    limit_orders.set_swap_router(router.contract_address);
-    stop_caller_address(extension.contract_address);
 
     let order_key = OrderKey {
         token0: base.contract_address,
@@ -149,21 +145,6 @@ fn test_get_config() {
 }
 
 #[test]
-#[should_panic(expected: 'QUOTE_FAILED')]
-fn test_old_router_is_gated_after_rotation() {
-    let (mut deployer, core, router, _, limit_orders, base, quote, _) = setup();
-    let replacement = deployer
-        .deploy_arcx_router(
-            core, limit_orders.contract_address, quote.contract_address, treasury(), FEE_BPS,
-        );
-    set_caller_address(limit_orders.contract_address, default_owner());
-    limit_orders.set_swap_router(replacement.contract_address);
-    stop_caller_address(limit_orders.contract_address);
-
-    router.quote_exact_in(base.contract_address, quote.contract_address, 1000);
-}
-
-#[test]
 fn test_quote_matches_sell_and_charges_quote_output_after_full_input_swap() {
     let (_, core, router, _, limit_orders, base, quote, order_key) = setup();
     fund_and_approve(quote, router, taker(), 1000000);
@@ -216,50 +197,4 @@ fn test_quote_matches_sell_and_charges_quote_output_after_full_input_swap() {
             },
         ),
     );
-}
-
-#[test]
-#[should_panic(expected: 'GATED')]
-fn test_untrusted_locker_cannot_swap() {
-    let (mut deployer, core, _, _, limit_orders, base, quote, _) = setup();
-    let locker = deployer.deploy_locker(core);
-    locker
-        .call(
-            Action::Swap(
-                (
-                    PoolKey {
-                        token0: base.contract_address,
-                        token1: quote.contract_address,
-                        fee: 0,
-                        tick_spacing: 128,
-                        extension: limit_orders.contract_address,
-                    },
-                    crate::interfaces::core::SwapParameters {
-                        amount: i129 { mag: 1000, sign: false },
-                        is_token1: true,
-                        sqrt_ratio_limit: crate::math::ticks::max_sqrt_ratio(),
-                        skip_ahead: 0,
-                    },
-                    locker.contract_address,
-                ),
-            ),
-        );
-}
-
-#[test]
-#[should_panic(expected: 'GATED')]
-fn test_positions_swap_helper_is_not_a_fee_bypass() {
-    let (_, _, _, positions, _, base, quote, _) = setup();
-    quote.increase_balance(positions.contract_address, 1000);
-    set_caller_address_once(positions.contract_address, maker());
-    positions
-        .swap_to_limit_order_price(
-            OrderKey {
-                token0: base.contract_address,
-                token1: quote.contract_address,
-                tick: i129 { mag: 128, sign: false },
-            },
-            1000,
-            maker(),
-        );
 }

@@ -8,8 +8,8 @@ use crate::interfaces::core::{ICoreDispatcherTrait, ILockerDispatcher, ILockerDi
 use crate::interfaces::erc20::IERC20Dispatcher;
 use crate::interfaces::erc721::{IERC721Dispatcher, IERC721DispatcherTrait};
 use crate::interfaces::extensions::limit_orders::{
-    GetOrderInfoResult as GetLimitOrderInfoResult, ILimitOrdersDispatcher,
-    ILimitOrdersDispatcherTrait, OrderKey as LimitOrderKey, OrderState as LimitOrderState,
+    GetOrderInfoResult as GetLimitOrderInfoResult, OrderKey as LimitOrderKey,
+    OrderState as LimitOrderState,
 };
 use crate::interfaces::positions::{
     GetTokenInfoRequest, IPositionsDispatcher, IPositionsDispatcherTrait,
@@ -387,8 +387,6 @@ fn test_create_limit_order_token0_then_token1() {
     let limit_orders = d.deploy_limit_orders(setup.core);
     set_caller_address_global(default_owner());
     positions.set_limit_orders(limit_orders.contract_address);
-    ILimitOrdersDispatcher { contract_address: limit_orders.contract_address }
-        .set_swap_router(positions.contract_address);
     stop_caller_address_global();
 
     setup.token0.increase_balance(positions.contract_address, 100);
@@ -436,8 +434,6 @@ fn test_create_limit_order_token1_then_token0() {
     let limit_orders = d.deploy_limit_orders(setup.core);
     set_caller_address_global(default_owner());
     positions.set_limit_orders(limit_orders.contract_address);
-    ILimitOrdersDispatcher { contract_address: limit_orders.contract_address }
-        .set_swap_router(positions.contract_address);
     stop_caller_address_global();
 
     setup.token1.increase_balance(positions.contract_address, 100);
@@ -485,8 +481,6 @@ fn test_create_limit_order_token0_then_token1_fully_execute() {
     let limit_orders = d.deploy_limit_orders(setup.core);
     set_caller_address_global(default_owner());
     positions.set_limit_orders(limit_orders.contract_address);
-    ILimitOrdersDispatcher { contract_address: limit_orders.contract_address }
-        .set_swap_router(positions.contract_address);
     stop_caller_address_global();
 
     setup.token0.increase_balance(positions.contract_address, 100);
@@ -576,8 +570,6 @@ fn test_create_limit_order_token1_then_token0_fully_execute() {
     let limit_orders = d.deploy_limit_orders(setup.core);
     set_caller_address_global(default_owner());
     positions.set_limit_orders(limit_orders.contract_address);
-    ILimitOrdersDispatcher { contract_address: limit_orders.contract_address }
-        .set_swap_router(positions.contract_address);
     stop_caller_address_global();
 
     setup.token1.increase_balance(positions.contract_address, 100);
