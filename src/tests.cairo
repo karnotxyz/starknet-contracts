@@ -1,3 +1,4 @@
+pub(crate) mod arcx_router_test;
 pub(crate) mod clear_test;
 pub(crate) mod core_test;
 pub(crate) mod extensions_test;

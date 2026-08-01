@@ -11,6 +11,7 @@ use snforge_std::{
     stop_cheat_block_timestamp_global, stop_cheat_caller_address, stop_cheat_caller_address_global,
 };
 use starknet::{ClassHash, ContractAddress};
+use crate::arcx_router::IArcxRouterDispatcher;
 use crate::components::util::serialize;
 use crate::interfaces::core::{
     ICoreDispatcher, ICoreDispatcherTrait, IExtensionDispatcher, ILockerDispatcher, SwapParameters,
@@ -288,6 +289,22 @@ pub impl DeployerTraitImpl of DeployerTrait {
         let (address, _) = contract.deploy(@serialize(@core)).expect('router deploy failed');
 
         IRouterDispatcher { contract_address: address }
+    }
+
+    fn deploy_arcx_router(
+        ref self: Deployer,
+        core: ICoreDispatcher,
+        extension: ContractAddress,
+        quote_token: ContractAddress,
+        treasury: ContractAddress,
+        fee_bps: u128,
+    ) -> IArcxRouterDispatcher {
+        let contract = declare("ArcxRouter").unwrap().contract_class();
+        let (address, _) = contract
+            .deploy(@serialize(@(core, extension, quote_token, treasury, fee_bps)))
+            .expect('arcx router deploy failed');
+
+        IArcxRouterDispatcher { contract_address: address }
     }
 
 
