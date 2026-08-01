@@ -164,7 +164,7 @@ fn test_old_router_is_gated_after_rotation() {
 }
 
 #[test]
-fn test_sell_charges_fee_from_quote_output() {
+fn test_quote_matches_sell_and_charges_quote_output_after_full_input_swap() {
     let (_, core, router, _, limit_orders, base, quote, order_key) = setup();
     fund_and_approve(quote, router, taker(), 1000000);
     cheat_caller_address(router.contract_address, taker(), CheatSpan::TargetCalls(1));
